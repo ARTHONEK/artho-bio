@@ -3,17 +3,54 @@ const HEADERS = {
   'User-Agent': 'artho-bio/1.0 (https://arthu.ru)'
 };
 
-async function findDeezerCover(artist, track) {
-  if (!artist || !track) return null;
+function cleanQueryPart(str) {
+  return String(str || '')
+    .replace(/\|/g, ' ')
+    .replace(/\((?:feat|ft|with)\.?[^)]*\)/gi, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function findCoverUrl(artist, track) {
+  const cleanArtist = cleanQueryPart(artist);
+  const cleanTrack = cleanQueryPart(track);
+  if (!cleanArtist || !cleanTrack) return null;
+
+  const query = encodeURIComponent(`${cleanArtist} ${cleanTrack}`);
+
+  // 1. Deezer Search API (мягкий поиск)
   try {
-    const q = encodeURIComponent(`artist:"${artist}" track:"${track}"`);
-    const res = await fetch(`https://api.deezer.com/search?q=${q}&limit=1`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.data?.[0]?.album?.cover_medium || data?.data?.[0]?.album?.cover || null;
-  } catch {
-    return null;
-  }
+    const dzRes = await fetch(`https://api.deezer.com/search?q=${query}&limit=5`);
+    if (dzRes.ok) {
+      const dzData = await dzRes.json();
+      const items = dzData?.data || [];
+      const exact = items.find(
+        (item) =>
+          item.title?.toLowerCase().includes(cleanTrack.toLowerCase()) &&
+          item.artist?.name?.toLowerCase().includes(cleanArtist.toLowerCase())
+      ) || items[0];
+
+      const dzCover = exact?.album?.cover_medium || exact?.album?.cover;
+      if (dzCover) return dzCover;
+    }
+  } catch {}
+
+  // 2. Запасной вариант — iTunes Search API (хорошо ловит инди и EDM)
+  try {
+    const itunesRes = await fetch(
+      `https://itunes.apple.com/search?term=${query}&entity=song&limit=3`
+    );
+    if (itunesRes.ok) {
+      const itunesData = await itunesRes.json();
+      const artwork = itunesData?.results?.[0]?.artworkUrl100;
+      if (artwork) {
+        return artwork.replace('100x100bb', '300x300bb');
+      }
+    }
+  } catch {}
+
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -32,7 +69,7 @@ export default async function handler(req, res) {
     let listen = nowData?.payload?.listens?.[0];
     let nowplaying = Boolean(listen);
 
-    // 2. Если сейчас ничего не играет — берём последний трек
+    // 2. Если ничего не играет — берём последний трек
     if (!listen) {
       const recentRes = await fetch(
         `https://api.listenbrainz.org/1/user/${LB_USER}/listens?count=1`,
@@ -63,7 +100,7 @@ export default async function handler(req, res) {
 
     let image = caaMbid
       ? `https://coverartarchive.org/release/${caaMbid}/front-250`
-      : await findDeezerCover(artistName, trackName);
+      : await findCoverUrl(artistName, trackName);
 
     if (!image) {
       image = 'img/music.webp';
