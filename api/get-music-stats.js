@@ -1,4 +1,4 @@
-const LB_USER = encodeURIComponent(process.env.LB_USERNAME || 'arthonek');
+const LB_USER = encodeURIComponent(process.env.LB_USERNAME || 'artho');
 const HEADERS = {
   'User-Agent': 'artho-bio/1.0 (https://arthu.ru)'
 };
@@ -12,45 +12,17 @@ const PERIOD_MAP = {
   'overall': 'all_time'
 };
 
-const IGNORED_TAGS = new Set([
-  'seen live', 'favorites', 'favourite', 'female vocalists',
-  'male vocalists', 'awesome', 'my favorites', 'russian',
-  'under 2000 listeners', 'all', 'favorite artists'
-]);
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function fetchTopGenresFromMB(mbids) {
-  const genreCounts = {};
-  // MusicBrainz ограничивает частоту запросов, поэтому берём до 5 артистов последовательно
-  for (const mbid of mbids.slice(0, 5)) {
-    if (!mbid) continue;
-    try {
-      const res = await fetch(
-        `https://musicbrainz.org/ws/2/artist/${mbid}?inc=tags&fmt=json`,
-        { headers: HEADERS }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const tags = Array.isArray(data?.tags) ? data.tags : [];
-        tags
-          .sort((a, b) => (b.count || 0) - (a.count || 0))
-          .slice(0, 3)
-          .forEach((t) => {
-            const clean = String(t.name || '').toLowerCase().trim();
-            if (clean && !IGNORED_TAGS.has(clean)) {
-              genreCounts[clean] = (genreCounts[clean] || 0) + (Number(t.count) || 1);
-            }
-          });
-      }
-    } catch {}
-    await sleep(1100); // уважаем rate-limit MusicBrainz (~1 req/sec)
+async function findDeezerCover(artist, track) {
+  if (!artist || !track) return null;
+  try {
+    const q = encodeURIComponent(`artist:"${artist}" track:"${track}"`);
+    const res = await fetch(`https://api.deezer.com/search?q=${q}&limit=1`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.data?.[0]?.album?.cover_medium || data?.data?.[0]?.album?.cover || null;
+  } catch {
+    return null;
   }
-
-  return Object.entries(genreCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([genre]) => genre);
 }
 
 export default async function handler(req, res) {
@@ -79,32 +51,39 @@ export default async function handler(req, res) {
     const recordingsPayload = recordingsRes.status === 'fulfilled' ? recordingsRes.value?.payload : null;
     const countPayload = countRes.status === 'fulfilled' ? countRes.value?.payload : null;
 
-    const rawArtists = artistsPayload?.artists || [];
-    const topArtists = rawArtists.map((a) => ({
+    const topArtists = (artistsPayload?.artists || []).map((a) => ({
       name: a.artist_name,
       playcount: a.listen_count || 0
     }));
 
     const rawRecordings = recordingsPayload?.recordings || [];
-    const topTracks = rawRecordings.map((t) => {
-      const caaMbid = t.caa_release_mbid || t.release_mbid;
-      return {
-        name: t.track_name,
-        artist: t.artist_name,
-        playcount: t.listen_count || 0,
-        image: caaMbid ? `https://coverartarchive.org/release/${caaMbid}/front-250` : 'img/music.webp'
-      };
-    });
+    const topTracks = await Promise.all(
+      rawRecordings.map(async (t) => {
+        const caaMbid = t.caa_release_mbid || t.release_mbid;
+        let image = caaMbid
+          ? `https://coverartarchive.org/release/${caaMbid}/front-250`
+          : await findDeezerCover(t.artist_name, t.track_name);
 
-    const artistMbids = rawArtists.map((a) => a.artist_mbid).filter(Boolean);
-    const topGenres = artistMbids.length ? await fetchTopGenresFromMB(artistMbids) : [];
+        if (!image) {
+          image = 'img/music.webp';
+        }
+
+        return {
+          name: t.track_name,
+          artist: t.artist_name,
+          playcount: t.listen_count || 0,
+          image
+        };
+      })
+    );
+
     const totalScrobbles = countPayload?.count || 0;
 
     res.setHeader('Cache-Control', 'public, s-maxage=900, stale-while-revalidate=1800');
     return res.status(200).json({
       topArtists,
       topTracks,
-      topGenres,
+      topGenres: [],
       totalScrobbles
     });
   } catch (err) {

@@ -89,6 +89,14 @@ async function updateMusic() {
         if (artist) {
             artist.textContent = music.artist || '—';
         }
+        if (cover) {
+            cover.onerror = () => {
+                cover.onerror = null;
+                cover.src = 'img/music.webp';
+            };
+            cover.src = music.image || 'img/music.webp';
+        }
+
     } catch (error) {
         console.error('Ошибка загрузки трека:', error);
         renderTrackState(document.getElementById('music-card'), false, false);
@@ -98,6 +106,8 @@ async function updateMusic() {
         }
         if (artist) artist.textContent = '—';
         if (album) album.textContent = '—';
+        console.error('Ошибка загрузки трека:', error);
+
     }
 }
 
