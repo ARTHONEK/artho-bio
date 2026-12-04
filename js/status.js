@@ -90,7 +90,7 @@ async function updateMusic() {
             artist.textContent = music.artist || '—';
         }
     } catch (error) {
-        console.error('Ошибка Last.fm:', error);
+        console.error('Ошибка загрузки трека:', error);
         renderTrackState(document.getElementById('music-card'), false, false);
 
         if (title) {
