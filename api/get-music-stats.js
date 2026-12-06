@@ -21,6 +21,16 @@ const PERIOD_SECONDS = {
   'overall': Infinity
 };
 
+// Сколько последних скробблов тянуть в фолбэке под каждый период
+const FALLBACK_FETCH_LIMIT = {
+  '7day': 300,
+  '1month': 900,
+  '3month': 1500,
+  '6month': 2250,
+  '12month': 3000,
+  'overall': 10000
+};
+
 function cleanQueryPart(str) {
   return String(str || '')
     .replace(/\|/g, ' ')
@@ -155,10 +165,10 @@ export default async function handler(req, res) {
       caaMbid: t.caa_release_mbid || t.release_mbid || null
     }));
 
-    // Если официальная статистика ListenBrainz ещё не пересчиталась (204), считаем по последним 100 скробблам
     if (!topArtists.length || !rawTopTracks.length) {
+      const fetchLimit = FALLBACK_FETCH_LIMIT[rawPeriod] || 100;
       const listensRes = await fetch(
-        `https://api.listenbrainz.org/1/user/${LB_USER}/listens?count=100`,
+        `https://api.listenbrainz.org/1/user/${LB_USER}/listens?count=${fetchLimit}`,
         { headers: HEADERS }
       );
       if (listensRes.ok) {
