@@ -54,8 +54,11 @@ export default async function handler(req, res) {
   }
 
   const text = (message.text || message.caption || '').trim();
+  const largestPhoto = Array.isArray(message.photo) && message.photo.length
+    ? message.photo[message.photo.length - 1]
+    : null;
 
-  if (!text) {
+  if (!text && !largestPhoto) {
     return res.status(200).send('OK');
   }
 
@@ -70,12 +73,17 @@ export default async function handler(req, res) {
     authorName += ` ${message.from.last_name}`;
   }
 
+  const imageUrl = largestPhoto?.file_id
+    ? `/api/photo?id=${encodeURIComponent(largestPhoto.file_id)}`
+    : null;
+
   try {
     const db = admin.database();
 
     await db.ref('messages').push({
       username: authorName.substring(0, 50),
       text: text.substring(0, 1000),
+      ...(imageUrl ? { imageUrl } : {}),
       timestamp: Date.now(),
     });
 

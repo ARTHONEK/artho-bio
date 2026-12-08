@@ -35,12 +35,23 @@ export async function updateLiveLog() {
             const author = escapeHTML(message.username || message.name || 'Аноним');
             const text = escapeHTML(message.text || '');
 
+            const rawUrl = typeof message.imageUrl === 'string' ? message.imageUrl.trim() : '';
+            const isSafeUrl = rawUrl.startsWith('/api/photo?id=') || rawUrl.startsWith('https://');
+            const safeImageUrl = isSafeUrl ? escapeHTML(rawUrl) : '';
+
+            const mediaHtml = safeImageUrl
+                ? `<div class="log-media"><img class="log-image" src="${safeImageUrl}" alt="Вложение" loading="lazy" /></div>`
+                : '';
+
+            const textHtml = text ? `<div class="log-text">${text}</div>` : '';
+
             return `<div class="log-entry">` +
                 `<div class="log-meta">` +
                     (time ? `<span class="${timeClass}">[${time}]</span> ` : '') +
                     `<span class="log-author">${author} &gt;</span>` +
                 `</div>` +
-                `<div class="log-text">${text}</div>` +
+                mediaHtml +
+                textHtml +
             `</div>`;
         }).join('');
 
