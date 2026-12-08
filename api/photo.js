@@ -1,4 +1,4 @@
-const BOT_TOKEN = process.env.BOT_TOKEN;
+const BOT_TOKEN = process.env.TELEGRAM_TOKEN;
 
 const MIME_BY_EXT = {
   jpg: 'image/jpeg',
